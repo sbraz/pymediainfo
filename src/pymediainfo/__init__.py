@@ -420,10 +420,10 @@ class MediaInfo:  # noqa: PLW1641
         :raises OSError: if the library file could not be loaded.
 
         Examples:
-            >>> pymediainfo.MediaInfo.get_library_path()  # bundled library
+            >>> pymediainfo.MediaInfo.get_library_path(library_file="bundled")
             '/home/user/.venv/lib/python3.14/site-packages/pymediainfo/libmediainfo.so.0'
 
-            >>> pymediainfo.MediaInfo.get_library_path()  # system library
+            >>> pymediainfo.MediaInfo.get_library_path(library_file="system")
             'libmediainfo.so.0'
 
         """
