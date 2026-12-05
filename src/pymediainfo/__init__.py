@@ -420,10 +420,18 @@ class MediaInfo:  # noqa: PLW1641
         :raises OSError: if the library file could not be loaded.
 
         Examples:
-            >>> pymediainfo.MediaInfo.get_library_path()  # bundled library
-            '/home/user/.venv/lib/python3.14/site-packages/pymediainfo/libmediainfo.so.0'
+            By default, the bundled library is preferred over the system one:
 
-            >>> pymediainfo.MediaInfo.get_library_path()  # system library
+            >>> pymediainfo.MediaInfo.get_library_path()  # if the bundled library exists
+            '/home/user/.venv/lib/python3.14/site-packages/pymediainfo/libmediainfo.so.0'
+            >>> pymediainfo.MediaInfo.get_library_path()  # if it doesn't
+            'libmediainfo.so.0'
+
+            To only use the bundled library or the system one:
+
+            >>> pymediainfo.MediaInfo.get_library_path(library_file="bundled")
+            '/home/user/.venv/lib/python3.14/site-packages/pymediainfo/libmediainfo.so.0'
+            >>> pymediainfo.MediaInfo.get_library_path(library_file="system")
             'libmediainfo.so.0'
 
         """
