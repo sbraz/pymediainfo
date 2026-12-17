@@ -135,18 +135,21 @@ class Downloader:
             raise ValueError(msg)
         tmp_dir = file.parent
 
-        license_file: Path | None = None
+        license_files: list[Path] = []
         lib_file: Path | None = None
         # Linux
         if compressed_file.endswith(".zip") and self.platform == "linux":
             with ZipFile(file) as fd:
-                license_file = folder / "LICENSE"
-                fd.extract("LICENSE", tmp_dir)
-                shutil.move(os.fspath(tmp_dir / "LICENSE"), os.fspath(license_file))
+                # Copy LICENSE and the licenses of bundled libraries, e.g. LICENSE.curl
+                for name in fd.namelist():
+                    if name == "LICENSE" or name.startswith("LICENSE."):
+                        fd.extract(name, tmp_dir)
+                        shutil.move(os.fspath(tmp_dir / name), os.fspath(folder / name))
+                        license_files.append(folder / name)
 
                 lib_file = folder / "libmediainfo.so.0"
-                fd.extract("lib/libmediainfo.so.0.0.0", tmp_dir)
-                shutil.move(os.fspath(tmp_dir / "lib/libmediainfo.so.0.0.0"), os.fspath(lib_file))
+                fd.extract("libmediainfo.so.0.0.0", tmp_dir)
+                shutil.move(os.fspath(tmp_dir / "libmediainfo.so.0.0.0"), os.fspath(lib_file))
 
         # macOS
         elif compressed_file.endswith(".tar.bz2") and self.platform == "darwin":
@@ -163,6 +166,7 @@ class Downloader:
                     os.fspath(tmp_dir / "MediaInfoLib/License.html"),
                     os.fspath(license_file),
                 )
+                license_files.append(license_file)
 
                 lib_file = folder / "libmediainfo.0.dylib"
                 fd.extract("MediaInfoLib/libmediainfo.0.dylib", tmp_dir, **kwargs)
@@ -177,14 +181,16 @@ class Downloader:
                 license_file = folder / "License.html"
                 fd.extract("Developers/License.html", tmp_dir)
                 shutil.move(os.fspath(tmp_dir / "Developers/License.html"), os.fspath(license_file))
+                license_files.append(license_file)
 
                 lib_file = folder / "MediaInfo.dll"
                 fd.extract("MediaInfo.dll", tmp_dir)
                 shutil.move(os.fspath(tmp_dir / "MediaInfo.dll"), os.fspath(lib_file))
 
         files = {}
-        if license_file is not None and license_file.is_file():
-            files["license"] = os.fspath(license_file.relative_to(folder))
+        licenses = [os.fspath(f.relative_to(folder)) for f in license_files if f.is_file()]
+        if licenses:
+            files["licenses"] = ", ".join(licenses)
         if lib_file is not None and lib_file.is_file():
             files["lib"] = os.fspath(lib_file.relative_to(folder))
 
@@ -239,7 +245,7 @@ def clean_files(folder: os.PathLike[str] | str) -> bool:
         print(f"folder does not exist: {os.fspath(folder)!r}")
         return False
 
-    glob_patterns = ["License.html", "LICENSE", "MediaInfo.dll", "libmediainfo.*"]
+    glob_patterns = ["License.html", "LICENSE", "LICENSE.*", "MediaInfo.dll", "libmediainfo.*"]
 
     # list files to delete
     to_delete: list[Path] = []

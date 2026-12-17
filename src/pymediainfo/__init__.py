@@ -396,7 +396,7 @@ class MediaInfo:  # noqa: PLW1641
 
         Examples:
             >>> pymediainfo.MediaInfo.get_library_version()
-            '26.10'
+            '26.12'
 
         """
         lib, handle, lib_version_str = cls._get_library(library_file)[:3]
