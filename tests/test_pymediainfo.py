@@ -450,11 +450,13 @@ def test_non_seekable_finds_the_same_tracks(
     test_file: str, buffer_size: int | None, request: pytest.FixtureRequest
 ) -> None:
     path = data_dir / test_file
+    lib_version_str, lib_version = _get_library_version()
     # Our MP3 files are a single frame each
-    if path.suffix == ".mp3":
+    if path.suffix == ".mp3" and lib_version < (26, 12):
         request.applymarker(
             pytest.mark.xfail(
-                reason="MediaInfo needs the size to detect a single MP3 frame",
+                reason=f"MediaInfo v{lib_version_str} needs the size to detect a single MP3 "
+                "frame, see https://github.com/MediaArea/MediaInfoLib/commit/d7f5c2211",
                 raises=AssertionError,
             )
         )
