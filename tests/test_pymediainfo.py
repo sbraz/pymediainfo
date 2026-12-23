@@ -10,6 +10,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
@@ -410,6 +411,39 @@ def test_thread_safety(test_file: str) -> None:
         # in case they don't match
         assert res.to_data() == expected_result.to_data()
         assert res == expected_result
+
+
+@pytest.mark.parametrize("test_file", test_media_files)
+def test_thread_safety_with_different_outputs(test_file: str) -> None:
+    lib_version_str, lib_version = _get_library_version()
+    if lib_version < (20, 3):
+        pytest.skip(
+            "This version of the library is not thread-safe "
+            f"(v{lib_version_str} detected, v20.03 required)"
+        )
+
+    def parse(params: tuple[str, bool]) -> str:
+        output, full = params
+        return MediaInfo.parse(data_dir / test_file, output=output, full=full)
+
+    all_params = [("", False), ("", True), ("JSON", True), ("General;%FileSize%", False)]
+    expected_results = [parse(params) for params in all_params]
+    repeat_count = 25
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        results = list(executor.map(parse, all_params * repeat_count))
+    assert results == expected_results * repeat_count
+
+
+def test_mediainfo_options_override_output() -> None:
+    _, lib_version = _get_library_version()
+    if lib_version < (19, 9):
+        pytest.skip("The Reset option is not supported by this library version")
+    file_size = MediaInfo.parse(
+        data_dir / "sample.mp4",
+        output="JSON",
+        mediainfo_options={"Inform": "General;%FileSize%"},
+    )
+    assert file_size == "404567"
 
 
 @pytest.mark.parametrize("test_file", test_media_files)

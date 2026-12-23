@@ -7,6 +7,7 @@ import json
 import os
 import re
 import sys
+import threading
 import warnings
 import xml.etree.ElementTree as ET
 from importlib import metadata
@@ -34,6 +35,10 @@ try:
     __version__ = metadata.version("pymediainfo")
 except metadata.PackageNotFoundError:
     __version__ = ""
+
+# The output options are shared by all threads, so hold this lock when setting them and
+# until MediaInfo_Inform() has used them
+_output_lock = threading.Lock()
 
 
 # Instances are mutable, so they are deliberately left unhashable
@@ -501,6 +506,9 @@ class MediaInfo:  # noqa: PLW1641
             Doing so will cause inconsistencies or failures by changing
             library options that are shared across threads.
 
+            ``output`` and ``full`` are exceptions and can differ between threads, unless
+            ``output`` is ``"TimeCodeXML"`` or ``"Details"``, which also affect parsing.
+
         :param filename: path to the media file or file-like object which will be analyzed.
             A URL can also be used if libmediainfo was compiled with curl support. The library
             bundled in the Windows wheels also needs a ``libcurl.dll`` (or ``libcurl-x64.dll``
@@ -569,8 +577,14 @@ class MediaInfo:  # noqa: PLW1641
         if lib_version >= (18, 3):
             lib.MediaInfo_Option(handle, "Cover_Data", "base64" if cover_data else "")
         lib.MediaInfo_Option(handle, "CharSet", "UTF-8")
-        lib.MediaInfo_Option(handle, "Inform", xml_option if output is None else output)
-        lib.MediaInfo_Option(handle, "Complete", "1" if full else "")
+        output_options = {
+            "Inform": xml_option if output is None else output,
+            "Complete": "1" if full else "",
+        }
+        # Some outputs, such as TimeCodeXML, must be set before parsing
+        with _output_lock:
+            for option_name, option_value in output_options.items():
+                lib.MediaInfo_Option(handle, option_name, option_value)
         lib.MediaInfo_Option(handle, "ParseSpeed", str(parse_speed))
         lib.MediaInfo_Option(handle, "LegacyStreamDisplay", "1" if legacy_stream_display else "")
         if mediainfo_options is not None:
@@ -651,7 +665,13 @@ class MediaInfo:  # noqa: PLW1641
                 # We ran into another kind of error
                 msg = f"An error occurred while opening {filename} with libmediainfo"
                 raise RuntimeError(msg)
-        info: str = lib.MediaInfo_Inform(handle, 0)
+        with _output_lock:
+            # Another thread may have changed the output options during parsing, so set them
+            # again. Don't do it with mediainfo_options, which can override them.
+            if mediainfo_options is None:
+                for option_name, option_value in output_options.items():
+                    lib.MediaInfo_Option(handle, option_name, option_value)
+            info: str = lib.MediaInfo_Inform(handle, 0)
         # Reset all options to their defaults so that they aren't
         # retained when the parse method is called several times
         # https://github.com/MediaArea/MediaInfoLib/issues/1128
