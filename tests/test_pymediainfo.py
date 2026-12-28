@@ -12,6 +12,7 @@ import threading
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 from xml.etree import ElementTree as ET
 
 import pytest
@@ -151,6 +152,44 @@ class MediaInfoFileLikeTest(unittest.TestCase):
         path = data_dir / "sample.mkv"
         with path.open(encoding="utf-8") as f, pytest.raises(ValueError):  # noqa: PT011
             MediaInfo.parse(f)  # type: ignore[call-overload]
+
+
+@pytest.mark.parametrize("options", [None, {"Language": "raw"}])
+def test_filelike_read_error_releases_handle(
+    monkeypatch: pytest.MonkeyPatch, options: dict[str, str] | None
+) -> None:
+    lib, handle, version_str, version = MediaInfo._get_library()  # noqa: SLF001
+    wrapped_lib = Mock(wraps=lib)
+    monkeypatch.setattr(
+        MediaInfo, "_get_library", lambda _: (wrapped_lib, handle, version_str, version)
+    )
+    error = OSError("stream disconnected during read")
+
+    class InterruptedStream(io.BytesIO):
+        def read(self, _size: int = -1, /) -> bytes:
+            raise error
+
+    stream = InterruptedStream()
+    should_reset = options is not None and version >= (19, 9)
+    try:
+        with pytest.raises(OSError, match="stream disconnected during read") as caught:
+            MediaInfo.parse(stream, mediainfo_options=options)
+
+        assert caught.value is error
+        assert not stream.closed
+        wrapped_lib.MediaInfo_Close.assert_called_once_with(handle)
+        wrapped_lib.MediaInfo_Delete.assert_called_once_with(handle)
+        reset_calls = [
+            call for call in wrapped_lib.MediaInfo_Option.call_args_list if call.args[1] == "Reset"
+        ]
+        assert len(reset_calls) == int(should_reset)
+    finally:
+        # Clean up the real handle and options even when testing an implementation that leaks.
+        if not wrapped_lib.MediaInfo_Delete.called:
+            if should_reset:
+                lib.MediaInfo_Option(handle, "Reset", "")
+            lib.MediaInfo_Close(handle)
+            lib.MediaInfo_Delete(handle)
 
 
 class MediaInfoUnicodeXMLTest(unittest.TestCase):

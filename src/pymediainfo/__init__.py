@@ -562,106 +562,108 @@ class MediaInfo:  # noqa: PLW1641
 
         """
         lib, handle, lib_version_str, lib_version = cls._get_library(library_file)
-        # The XML option was renamed starting with version 17.10
-        xml_option = "OLDXML" if lib_version >= (17, 10) else "XML"
-        # Cover_Data is not extracted by default since version 18.03
-        # See https://github.com/MediaArea/MediaInfoLib/commit/d8fd88a1
-        if lib_version >= (18, 3):
-            lib.MediaInfo_Option(handle, "Cover_Data", "base64" if cover_data else "")
-        lib.MediaInfo_Option(handle, "CharSet", "UTF-8")
-        lib.MediaInfo_Option(handle, "Inform", xml_option if output is None else output)
-        lib.MediaInfo_Option(handle, "Complete", "1" if full else "")
-        lib.MediaInfo_Option(handle, "ParseSpeed", str(parse_speed))
-        lib.MediaInfo_Option(handle, "LegacyStreamDisplay", "1" if legacy_stream_display else "")
-        if mediainfo_options is not None:
-            if lib_version < (19, 9):
-                warnings.warn(
-                    f"This version of MediaInfo (v{lib_version_str}) does not support resetting "
-                    "all options to their default values, passing it custom options is not "
-                    "recommended and may result in unpredictable behavior, see "
-                    "https://github.com/MediaArea/MediaInfoLib/issues/1128",
-                    RuntimeWarning,
-                    # Report the warning at the caller of parse(), which only works as long as
-                    # it is raised here, see test_old_library_warning_location(). Once Python
-                    # 3.12 is the oldest supported version, use skip_file_prefixes instead.
-                    stacklevel=2,
-                )
-            for option_name, option_value in mediainfo_options.items():
-                lib.MediaInfo_Option(handle, option_name, option_value)
-        if hasattr(filename, "read"):  # We have a file-like object, use the buffer protocol:
-            # mypy can't rule out a str or PathLike with a read() method, and we can't use
-            # SupportsRead because it has no seek() or tell(), which are tried below. This
-            # cast is only for mypy: FileLike doesn't actually require a BinaryIO.
-            filename = cast("BinaryIO", filename)
-            # Some file-like objects do not have a mode
-            if "b" not in getattr(filename, "mode", "b"):
-                msg = "File should be opened in binary mode"
-                raise ValueError(msg)
-            try:
-                filename.seek(0, 2)
-                file_size = filename.tell()
-                filename.seek(0)
-                seekable = True
-            # Streams such as pipes raise io.UnsupportedOperation, an OSError
-            except (AttributeError, OSError):
-                # Tell MediaInfo that the size is unknown, like the default size it uses
-                # when it reads stdin
-                # https://github.com/MediaArea/MediaInfoLib/blob/v26.10/Source/MediaInfo/MediaInfo_Internal.h#L63
-                file_size = ctypes.c_uint64(-1).value
-                seekable = False
-            if buffer_size is None:
-                # read() takes an int, and -1 reads until EOF
-                buffer_size = -1
-            lib.MediaInfo_Open_Buffer_Init(handle, file_size, 0)
-            while True:
-                buffer = filename.read(buffer_size)
-                if buffer:
-                    # https://github.com/MediaArea/MediaInfoLib/blob/v20.09/Source/MediaInfo/File__Analyze.h#L1429
-                    # 4th bit = finished
-                    if lib.MediaInfo_Open_Buffer_Continue(handle, buffer, len(buffer)) & 0x08:
+        try:
+            # The XML option was renamed starting with version 17.10
+            xml_option = "OLDXML" if lib_version >= (17, 10) else "XML"
+            # Cover_Data is not extracted by default since version 18.03
+            # See https://github.com/MediaArea/MediaInfoLib/commit/d8fd88a1
+            if lib_version >= (18, 3):
+                lib.MediaInfo_Option(handle, "Cover_Data", "base64" if cover_data else "")
+            lib.MediaInfo_Option(handle, "CharSet", "UTF-8")
+            lib.MediaInfo_Option(handle, "Inform", xml_option if output is None else output)
+            lib.MediaInfo_Option(handle, "Complete", "1" if full else "")
+            lib.MediaInfo_Option(handle, "ParseSpeed", str(parse_speed))
+            lib.MediaInfo_Option(
+                handle, "LegacyStreamDisplay", "1" if legacy_stream_display else ""
+            )
+            if mediainfo_options is not None:
+                if lib_version < (19, 9):
+                    warnings.warn(
+                        f"This version of MediaInfo (v{lib_version_str}) does not support "
+                        "resetting all options to their default values, passing it custom options "
+                        "is not recommended and may result in unpredictable behavior, see "
+                        "https://github.com/MediaArea/MediaInfoLib/issues/1128",
+                        RuntimeWarning,
+                        # Report the warning at the caller of parse(), which only works as long as
+                        # it is raised here, see test_old_library_warning_location(). Once Python
+                        # 3.12 is the oldest supported version, use skip_file_prefixes instead.
+                        stacklevel=2,
+                    )
+                for option_name, option_value in mediainfo_options.items():
+                    lib.MediaInfo_Option(handle, option_name, option_value)
+            if hasattr(filename, "read"):  # We have a file-like object, use the buffer protocol:
+                # mypy can't rule out a str or PathLike with a read() method, and we can't use
+                # SupportsRead because it has no seek() or tell(), which are tried below. This
+                # cast is only for mypy: FileLike doesn't actually require a BinaryIO.
+                filename = cast("BinaryIO", filename)
+                # Some file-like objects do not have a mode
+                if "b" not in getattr(filename, "mode", "b"):
+                    msg = "File should be opened in binary mode"
+                    raise ValueError(msg)
+                try:
+                    filename.seek(0, 2)
+                    file_size = filename.tell()
+                    filename.seek(0)
+                    seekable = True
+                # Streams such as pipes raise io.UnsupportedOperation, an OSError
+                except (AttributeError, OSError):
+                    # Tell MediaInfo that the size is unknown, like the default size it uses
+                    # when it reads stdin
+                    # https://github.com/MediaArea/MediaInfoLib/blob/v26.10/Source/MediaInfo/MediaInfo_Internal.h#L63
+                    file_size = ctypes.c_uint64(-1).value
+                    seekable = False
+                if buffer_size is None:
+                    # read() takes an int, and -1 reads until EOF
+                    buffer_size = -1
+                lib.MediaInfo_Open_Buffer_Init(handle, file_size, 0)
+                while True:
+                    buffer = filename.read(buffer_size)
+                    if buffer:
+                        # https://github.com/MediaArea/MediaInfoLib/blob/v20.09/Source/MediaInfo/File__Analyze.h#L1429
+                        # 4th bit = finished
+                        if lib.MediaInfo_Open_Buffer_Continue(handle, buffer, len(buffer)) & 0x08:
+                            break
+                        # Like MediaInfo when it reads stdin, ignore seek requests from
+                        # non-seekable streams: it skips data until the requested position, or
+                        # drops the rest after a backward seek request
+                        # https://github.com/MediaArea/MediaInfoLib/blob/v26.10/Source/MediaInfo/MediaInfo_Internal.cpp#L1473
+                        # https://github.com/MediaArea/MediaInfoLib/blob/v26.10/Source/MediaInfo/File__Analyze.cpp#L1070-L1079
+                        if not seekable:
+                            continue
+                        # Ask MediaInfo if we need to seek
+                        seek = lib.MediaInfo_Open_Buffer_Continue_GoTo_Get(handle)
+                        # https://github.com/MediaArea/MediaInfoLib/blob/v20.09/Source/MediaInfoDLL/MediaInfoJNI.cpp#L127
+                        if seek != ctypes.c_uint64(-1).value:
+                            filename.seek(seek)
+                            # Inform MediaInfo we have sought
+                            lib.MediaInfo_Open_Buffer_Init(handle, file_size, filename.tell())
+                    else:
                         break
-                    # Like MediaInfo when it reads stdin, ignore seek requests from
-                    # non-seekable streams: it skips data until the requested position, or
-                    # drops the rest after a backward seek request
-                    # https://github.com/MediaArea/MediaInfoLib/blob/v26.10/Source/MediaInfo/MediaInfo_Internal.cpp#L1473
-                    # https://github.com/MediaArea/MediaInfoLib/blob/v26.10/Source/MediaInfo/File__Analyze.cpp#L1070-L1079
-                    if not seekable:
-                        continue
-                    # Ask MediaInfo if we need to seek
-                    seek = lib.MediaInfo_Open_Buffer_Continue_GoTo_Get(handle)
-                    # https://github.com/MediaArea/MediaInfoLib/blob/v20.09/Source/MediaInfoDLL/MediaInfoJNI.cpp#L127
-                    if seek != ctypes.c_uint64(-1).value:
-                        filename.seek(seek)
-                        # Inform MediaInfo we have sought
-                        lib.MediaInfo_Open_Buffer_Init(handle, file_size, filename.tell())
-                else:
-                    break
-            lib.MediaInfo_Open_Buffer_Finalize(handle)
-        else:  # We have a filename, simply pass it:
-            filename = os.fspath(filename)
-            # If an error occurred
-            if lib.MediaInfo_Open(handle, filename) == 0:
-                lib.MediaInfo_Close(handle)
-                lib.MediaInfo_Delete(handle)
-                # If filename doesn't look like a URL and doesn't exist
-                # os.path.exists() is used since Path.exists() raises PermissionError
-                # before Python 3.14 instead of returning False
-                if "://" not in filename and not os.path.exists(filename):  # noqa: PTH110
-                    raise FileNotFoundError(filename)
-                # We ran into another kind of error
-                msg = f"An error occurred while opening {filename} with libmediainfo"
-                raise RuntimeError(msg)
-        info: str = lib.MediaInfo_Inform(handle, 0)
-        # Reset all options to their defaults so that they aren't
-        # retained when the parse method is called several times
-        # https://github.com/MediaArea/MediaInfoLib/issues/1128
-        # Do not call it when it is not required because it breaks threads
-        # https://github.com/sbraz/pymediainfo/issues/76#issuecomment-575245093
-        if mediainfo_options is not None and lib_version >= (19, 9):
-            lib.MediaInfo_Option(handle, "Reset", "")
-        # Delete the handle
-        lib.MediaInfo_Close(handle)
-        lib.MediaInfo_Delete(handle)
+                lib.MediaInfo_Open_Buffer_Finalize(handle)
+            else:  # We have a filename, simply pass it:
+                filename = os.fspath(filename)
+                # If an error occurred
+                if lib.MediaInfo_Open(handle, filename) == 0:
+                    # If filename doesn't look like a URL and doesn't exist
+                    # os.path.exists() is used since Path.exists() raises PermissionError
+                    # before Python 3.14 instead of returning False
+                    if "://" not in filename and not os.path.exists(filename):  # noqa: PTH110
+                        raise FileNotFoundError(filename)
+                    # We ran into another kind of error
+                    msg = f"An error occurred while opening {filename} with libmediainfo"
+                    raise RuntimeError(msg)
+            info: str = lib.MediaInfo_Inform(handle, 0)
+        finally:
+            # Reset all options to their defaults so that they aren't
+            # retained when the parse method is called several times
+            # https://github.com/MediaArea/MediaInfoLib/issues/1128
+            # Do not call it when it is not required because it breaks threads
+            # https://github.com/sbraz/pymediainfo/issues/76#issuecomment-575245093
+            if mediainfo_options is not None and lib_version >= (19, 9):
+                lib.MediaInfo_Option(handle, "Reset", "")
+            # Delete the handle
+            lib.MediaInfo_Close(handle)
+            lib.MediaInfo_Delete(handle)
         if output is None:
             return cls(info, encoding_errors)
         return info
