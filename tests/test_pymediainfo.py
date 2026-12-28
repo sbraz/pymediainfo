@@ -12,6 +12,7 @@ import threading
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 from xml.etree import ElementTree as ET
 
 import pytest
@@ -151,6 +152,50 @@ class MediaInfoFileLikeTest(unittest.TestCase):
         path = data_dir / "sample.mkv"
         with path.open(encoding="utf-8") as f, pytest.raises(ValueError):  # noqa: PT011
             MediaInfo.parse(f)  # type: ignore[call-overload]
+
+
+@pytest.mark.parametrize("mediainfo_options", [None, {"Language": "raw"}])
+def test_parse_filelike_read_error(
+    monkeypatch: pytest.MonkeyPatch, mediainfo_options: dict[str, str] | None
+) -> None:
+    # When reading fails, parse() should delete the handle and reset custom options
+    lib, handle, lib_version_str, lib_version = MediaInfo._get_library()  # noqa: SLF001
+    wrapped_lib = Mock(wraps=lib)
+
+    def get_wrapped_library(
+        _library_file: str | None = None,
+    ) -> tuple[Mock, Any, str, tuple[int, ...]]:
+        return wrapped_lib, handle, lib_version_str, lib_version
+
+    monkeypatch.setattr(MediaInfo, "_get_library", staticmethod(get_wrapped_library))
+
+    error = OSError("read failed")
+
+    class FailingStream(io.BytesIO):
+        def read(self, _size: int | None = -1, /) -> bytes:
+            raise error
+
+    # MediaInfo libraries older than 19.09 don't support the Reset option
+    expected_resets = 1 if mediainfo_options is not None and lib_version >= (19, 9) else 0
+    try:
+        with pytest.raises(OSError, match="read failed") as caught:
+            MediaInfo.parse(FailingStream(), mediainfo_options=mediainfo_options)
+        # Check that parse() keeps the original exception, which the cleanup could replace
+        assert caught.value is error
+        wrapped_lib.MediaInfo_Close.assert_called_once_with(handle)
+        wrapped_lib.MediaInfo_Delete.assert_called_once_with(handle)
+        reset_count = sum(
+            call.args[1] == "Reset" for call in wrapped_lib.MediaInfo_Option.call_args_list
+        )
+        assert reset_count == expected_resets
+    finally:
+        # If parse() leaks the handle, it also leaves the custom options set, which would make
+        # other tests fail
+        if not wrapped_lib.MediaInfo_Delete.called:
+            if expected_resets:
+                lib.MediaInfo_Option(handle, "Reset", "")
+            lib.MediaInfo_Close(handle)
+            lib.MediaInfo_Delete(handle)
 
 
 class MediaInfoUnicodeXMLTest(unittest.TestCase):

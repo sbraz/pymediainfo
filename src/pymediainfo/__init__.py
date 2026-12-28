@@ -520,8 +520,6 @@ class MediaInfo:  # noqa: PLW1641
             filename = os.fspath(filename)
             # If an error occurred
             if lib.MediaInfo_Open(handle, filename) == 0:
-                lib.MediaInfo_Close(handle)
-                lib.MediaInfo_Delete(handle)
                 # If filename doesn't look like a URL and doesn't exist
                 # os.path.exists() is used since Path.exists() raises PermissionError
                 # before Python 3.14 instead of returning False
@@ -651,24 +649,25 @@ class MediaInfo:  # noqa: PLW1641
                 'FileSize': '5904',  … }
 
         """
-        lib, handle, lib_version_str, lib_version = cls._get_library(library_file)
-        # The XML option was renamed starting with version 17.10
-        xml_option = "OLDXML" if lib_version >= (17, 10) else "XML"
-        # Cover_Data is not extracted by default since version 18.03
-        # See https://github.com/MediaArea/MediaInfoLib/commit/d8fd88a1
-        if lib_version >= (18, 3):
-            lib.MediaInfo_Option(handle, "Cover_Data", "base64" if cover_data else "")
-        lib.MediaInfo_Option(handle, "CharSet", "UTF-8")
-        lib.MediaInfo_Option(handle, "Inform", xml_option if output is None else output)
-        lib.MediaInfo_Option(handle, "Complete", "1" if full else "")
-        lib.MediaInfo_Option(handle, "ParseSpeed", str(parse_speed))
-        lib.MediaInfo_Option(handle, "LegacyStreamDisplay", "1" if legacy_stream_display else "")
-        if mediainfo_options is not None:
-            if lib_version < (19, 9):
+        with cls._library_handle(library_file) as (lib, handle, lib_version_str, lib_version):
+            # The XML option was renamed starting with version 17.10
+            xml_option = "OLDXML" if lib_version >= (17, 10) else "XML"
+            # Cover_Data is not extracted by default since version 18.03
+            # See https://github.com/MediaArea/MediaInfoLib/commit/d8fd88a1
+            if lib_version >= (18, 3):
+                lib.MediaInfo_Option(handle, "Cover_Data", "base64" if cover_data else "")
+            lib.MediaInfo_Option(handle, "CharSet", "UTF-8")
+            lib.MediaInfo_Option(handle, "Inform", xml_option if output is None else output)
+            lib.MediaInfo_Option(handle, "Complete", "1" if full else "")
+            lib.MediaInfo_Option(handle, "ParseSpeed", str(parse_speed))
+            lib.MediaInfo_Option(
+                handle, "LegacyStreamDisplay", "1" if legacy_stream_display else ""
+            )
+            if mediainfo_options is not None and lib_version < (19, 9):
                 warnings.warn(
-                    f"This version of MediaInfo (v{lib_version_str}) does not support resetting "
-                    "all options to their default values, passing it custom options is not "
-                    "recommended and may result in unpredictable behavior, see "
+                    f"This version of MediaInfo (v{lib_version_str}) does not support "
+                    "resetting all options to their default values, passing it custom options "
+                    "is not recommended and may result in unpredictable behavior, see "
                     "https://github.com/MediaArea/MediaInfoLib/issues/1128",
                     RuntimeWarning,
                     # Report the warning at the caller of parse(), which only works as long as
@@ -676,20 +675,20 @@ class MediaInfo:  # noqa: PLW1641
                     # 3.12 is the oldest supported version, use skip_file_prefixes instead.
                     stacklevel=2,
                 )
-            for option_name, option_value in mediainfo_options.items():
-                lib.MediaInfo_Option(handle, option_name, option_value)
-        cls._open_file(lib, handle, filename, buffer_size)
-        info: str = lib.MediaInfo_Inform(handle, 0)
-        # Reset all options to their defaults so that they aren't
-        # retained when the parse method is called several times
-        # https://github.com/MediaArea/MediaInfoLib/issues/1128
-        # Do not call it when it is not required because it breaks threads
-        # https://github.com/sbraz/pymediainfo/issues/76#issuecomment-575245093
-        if mediainfo_options is not None and lib_version >= (19, 9):
-            lib.MediaInfo_Option(handle, "Reset", "")
-        # Delete the handle
-        lib.MediaInfo_Close(handle)
-        lib.MediaInfo_Delete(handle)
+            try:
+                if mediainfo_options is not None:
+                    for option_name, option_value in mediainfo_options.items():
+                        lib.MediaInfo_Option(handle, option_name, option_value)
+                cls._open_file(lib, handle, filename, buffer_size)
+                info: str = lib.MediaInfo_Inform(handle, 0)
+            finally:
+                # Reset all options to their defaults so that they aren't
+                # retained when the parse method is called several times
+                # https://github.com/MediaArea/MediaInfoLib/issues/1128
+                # Do not call it when it is not required because it breaks threads
+                # https://github.com/sbraz/pymediainfo/issues/76#issuecomment-575245093
+                if mediainfo_options is not None and lib_version >= (19, 9):
+                    lib.MediaInfo_Option(handle, "Reset", "")
         if output is None:
             return cls(info, encoding_errors)
         return info
