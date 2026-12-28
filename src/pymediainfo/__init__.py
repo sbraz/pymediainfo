@@ -9,9 +9,13 @@ import re
 import sys
 import warnings
 import xml.etree.ElementTree as ET
+from contextlib import contextmanager
 from importlib import metadata
 from pathlib import Path
-from typing import Any, BinaryIO, Protocol, TypeAlias, cast, overload
+from typing import TYPE_CHECKING, Any, BinaryIO, NamedTuple, Protocol, TypeAlias, cast, overload
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 
 # Replace with io.Reader[bytes] once Python 3.14 is the minimum
@@ -141,6 +145,13 @@ class Track:  # noqa: PLW1641
         :rtype: dict
         """
         return self.__dict__
+
+
+class _Library(NamedTuple):
+    lib: ctypes.CDLL
+    handle: int
+    version_str: str
+    version: tuple[int, ...]
 
 
 # Instances are mutable, so they are deliberately left unhashable
@@ -366,6 +377,19 @@ class MediaInfo:  # noqa: PLW1641
         raise OSError(msg)
 
     @classmethod
+    @contextmanager
+    def _library_handle(
+        cls,
+        library_file: str | None = None,
+    ) -> Iterator[_Library]:
+        library = _Library(*cls._get_library(library_file))
+        try:
+            yield library
+        finally:
+            library.lib.MediaInfo_Close(library.handle)
+            library.lib.MediaInfo_Delete(library.handle)
+
+    @classmethod
     def can_parse(cls, library_file: str | None = None) -> bool:
         """
         Check whether media files can be analyzed using libmediainfo.
@@ -376,9 +400,8 @@ class MediaInfo:  # noqa: PLW1641
         :rtype: bool
         """
         try:
-            lib, handle = cls._get_library(library_file)[:2]
-            lib.MediaInfo_Close(handle)
-            lib.MediaInfo_Delete(handle)
+            with cls._library_handle(library_file):
+                pass
         except Exception:  # noqa: BLE001
             return False
         return True
@@ -399,10 +422,8 @@ class MediaInfo:  # noqa: PLW1641
             '26.12'
 
         """
-        lib, handle, lib_version_str = cls._get_library(library_file)[:3]
-        lib.MediaInfo_Close(handle)
-        lib.MediaInfo_Delete(handle)
-        return lib_version_str
+        with cls._library_handle(library_file) as library:
+            return library.version_str
 
     @classmethod
     def get_library_path(cls, library_file: str | None = None) -> str:
@@ -435,11 +456,9 @@ class MediaInfo:  # noqa: PLW1641
             'libmediainfo.so.0'
 
         """
-        lib, handle = cls._get_library(library_file)[:2]
-        lib.MediaInfo_Close(handle)
-        lib.MediaInfo_Delete(handle)
-        # _name is public: the underscore avoids clashes with the library's functions
-        return lib._name  # noqa: SLF001
+        with cls._library_handle(library_file) as library:
+            # _name is public: the underscore avoids clashes with the library's functions
+            return library.lib._name  # noqa: SLF001
 
     # The method may be called with output=<str>, in which case it returns a str
     @overload
