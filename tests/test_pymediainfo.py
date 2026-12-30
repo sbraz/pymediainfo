@@ -142,6 +142,8 @@ class MediaInfoFileLikeTest(unittest.TestCase):
     def test_can_parse(self) -> None:
         with (data_dir / "sample.mp4").open("rb") as f:
             MediaInfo.parse(f)
+            # Check that parse() leaves the stream open, since the caller owns it
+            assert not f.closed
 
     def test_raises_on_text_mode_even_with_text(self) -> None:
         path = data_dir / "sample.xml"
